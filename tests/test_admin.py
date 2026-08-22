@@ -492,3 +492,54 @@ class TestAdminPanel(unittest.IsolatedAsyncioTestCase):
         await cb_admin_student_view(mock_callback)
         
         mock_callback.answer.assert_called_once_with("❌ O‘quvchi topilmadi.", show_alert=True)
+
+    @patch("bot.handlers.admin.verify_admin", new_callable=AsyncMock)
+    @patch("bot.handlers.admin.AsyncSessionLocal")
+    @patch("bot.handlers.admin.AdminService")
+    async def test_15_broadcast_flow(self, mock_admin_service_cls, mock_db, mock_verify):
+        """Test the full broadcast callback and message flow."""
+        mock_verify.return_value = True
+        
+        # Test callback starts the flow
+        mock_callback = AsyncMock()
+        mock_callback.from_user.id = 999
+        mock_callback.message = AsyncMock()
+        mock_callback.answer = AsyncMock()
+        
+        mock_state = AsyncMock()
+        
+        from bot.handlers.admin import cb_admin_broadcast, process_admin_broadcast, AdminStates
+        
+        await cb_admin_broadcast(mock_callback, mock_state)
+        
+        mock_state.set_state.assert_called_once_with(AdminStates.broadcast_message)
+        mock_callback.message.answer.assert_called_once()
+        mock_callback.answer.assert_called_once()
+        
+        # Test cancel message
+        mock_message_cancel = AsyncMock()
+        mock_message_cancel.text = "❌ Bekor qilish"
+        mock_message_cancel.answer = AsyncMock()
+        
+        mock_state.reset_mock()
+        await process_admin_broadcast(mock_message_cancel, mock_state)
+        mock_state.clear.assert_called_once()
+        self.assertEqual(mock_message_cancel.answer.call_count, 2)
+        
+        # Test actual broadcast message sending
+        mock_service = mock_admin_service_cls.return_value
+        mock_service.get_all_student_telegram_ids = AsyncMock(return_value=[111, 222])
+        
+        mock_message_send = AsyncMock()
+        mock_message_send.text = "Hello everyone!"
+        mock_message_send.answer = AsyncMock()
+        mock_message_send.copy_to = AsyncMock()
+        
+        mock_state.reset_mock()
+        await process_admin_broadcast(mock_message_send, mock_state)
+        
+        mock_state.clear.assert_called_once()
+        self.assertEqual(mock_message_send.copy_to.call_count, 2)
+        mock_message_send.copy_to.assert_any_call(chat_id=111)
+        mock_message_send.copy_to.assert_any_call(chat_id=222)
+

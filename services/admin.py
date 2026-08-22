@@ -487,3 +487,8 @@ class AdminService:
             await self.session.commit()
             return True
         return False
+
+    async def get_all_student_telegram_ids(self) -> list[int]:
+        """Fetch all student Telegram IDs."""
+        result = await self.session.execute(select(Student.telegram_id))
+        return [row[0] for row in result.all()]

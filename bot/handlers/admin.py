@@ -40,6 +40,7 @@ router = Router(name="admin_handlers")
 # --- Admin States ---
 class AdminStates(StatesGroup):
     search_student = State()
+    broadcast_message = State()
     
     # Settings Change
     edit_setting_channel_id = State()
@@ -121,6 +122,9 @@ def get_admin_menu_keyboard() -> types.InlineKeyboardMarkup:
         [
             types.InlineKeyboardButton(text="📊 Statistika", callback_data="admin_stats"),
             types.InlineKeyboardButton(text="⚙️ Sozlamalar", callback_data="admin_settings")
+        ],
+        [
+            types.InlineKeyboardButton(text="📢 Xabar tarqatish", callback_data="admin_broadcast")
         ],
         [
             types.InlineKeyboardButton(text="🏠 Student rejimi", callback_data="admin_back_to_student_menu")
@@ -3581,4 +3585,76 @@ async def finish_promo_creation(message: types.Message, state: FSMContext, max_u
     except Exception as e:
         logger.error(f"Error creating promo code: {e}", exc_info=True)
         await message.answer("⚠️ Promo-kod yaratishda xatolik yuz berdi. Balki bunday promo-kod allaqachon mavjuddir.")
+
+
+@router.callback_query(F.data == "admin_broadcast")
+async def cb_admin_broadcast(callback: types.CallbackQuery, state: FSMContext):
+    if not await verify_admin(callback):
+        return
+    await state.set_state(AdminStates.broadcast_message)
+    kb = [[types.KeyboardButton(text="❌ Bekor qilish")]]
+    reply_markup = types.ReplyKeyboardMarkup(keyboard=kb, resize_keyboard=True)
+    await callback.message.answer(
+        "📢 Tarqatiladigan xabarni yuboring.\n\n"
+        "Xabar har qanday ko'rinishda bo'lishi mumkin (matn, rasm, video, havola va h.k.).\n"
+        "Xabar o'quvchilarga xuddi shu ko'rinishda nusxalab yuboriladi.",
+        reply_markup=reply_markup
+    )
+    await callback.answer()
+
+
+@router.message(AdminStates.broadcast_message)
+async def process_admin_broadcast(message: types.Message, state: FSMContext):
+    import asyncio
+    if message.text == "❌ Bekor qilish":
+        await state.clear()
+        await message.answer(
+            "❌ Xabar tarqatish bekor qilindi.",
+            reply_markup=types.ReplyKeyboardRemove()
+        )
+        await message.answer(
+            "📊 Dashboard",
+            reply_markup=get_admin_menu_keyboard()
+        )
+        return
+
+    status_msg = await message.answer("🔄 Xabar tarqatish boshlandi, iltimos kuting...")
+    
+    success_count = 0
+    fail_count = 0
+    
+    async with AsyncSessionLocal() as session:
+        admin_service = AdminService(session)
+        user_ids = await admin_service.get_all_student_telegram_ids()
+        
+    for user_id in user_ids:
+        try:
+            await message.copy_to(chat_id=user_id)
+            success_count += 1
+            await asyncio.sleep(0.05)
+        except Exception:
+            fail_count += 1
+
+    await state.clear()
+    
+    try:
+        await status_msg.delete()
+    except Exception:
+        pass
+    
+    report_text = (
+        f"📢 Xabar tarqatish yakunlandi!\n\n"
+        f"✅ Yuborildi: {success_count} ta foydalanuvchiga\n"
+        f"❌ Muvaffaqiyatsiz: {fail_count} ta foydalanuvchiga (botni bloklagan yoki o'chirgan)"
+    )
+    
+    await message.answer(
+        report_text,
+        reply_markup=types.ReplyKeyboardRemove()
+    )
+    
+    await message.answer(
+        "📊 Dashboard",
+        reply_markup=get_admin_menu_keyboard()
+    )
 
