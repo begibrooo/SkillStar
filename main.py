@@ -37,6 +37,22 @@ def run_bot():
     except KeyboardInterrupt:
         logger.info("Bot execution stopped by user request.")
 
+async def run_all():
+    import os
+    import uvicorn
+    from bot.main import start_bot
+    
+    port = int(os.environ.get("PORT", 8000))
+    logger.info(f"Starting both API and Telegram Bot in the same event loop on port {port}...")
+    
+    config = uvicorn.Config("api.main:app", host="0.0.0.0", port=port, reload=False)
+    server = uvicorn.Server(config)
+    
+    await asyncio.gather(
+        server.serve(),
+        start_bot()
+    )
+
 def main():
     run_migrations()
     parser = argparse.ArgumentParser(description="SkillStar Application Controller")
@@ -52,15 +68,10 @@ def main():
     elif args.mode == "bot":
         run_bot()
     elif args.mode == "all":
-        logger.info("Starting both API and Telegram Bot listener...")
-        import threading
-        
-        # Start bot polling in a daemon thread
-        bot_thread = threading.Thread(target=run_bot, daemon=True)
-        bot_thread.start()
-        
-        # Start FastAPI on the main thread (blocking)
-        run_api()
+        try:
+            asyncio.run(run_all())
+        except KeyboardInterrupt:
+            logger.info("Application stopped by user request.")
 
 if __name__ == "__main__":
     main()
