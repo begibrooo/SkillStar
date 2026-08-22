@@ -3,6 +3,21 @@ import sys
 import argparse
 from utils.logger import logger
 
+def run_migrations():
+    """Runs Alembic migrations programmatically on startup."""
+    import subprocess
+    logger.info("Running database migrations via Alembic...")
+    try:
+        result = subprocess.run(
+            ["python3", "-m", "alembic", "upgrade", "head"],
+            capture_output=True,
+            text=True,
+            check=True
+        )
+        logger.info(f"Database migration completed successfully: {result.stdout.strip()}")
+    except subprocess.CalledProcessError as e:
+        logger.error(f"Database migration failed: {e.stderr.strip()}")
+
 def run_api():
     try:
         import uvicorn
@@ -23,6 +38,7 @@ def run_bot():
         logger.info("Bot execution stopped by user request.")
 
 def main():
+    run_migrations()
     parser = argparse.ArgumentParser(description="SkillStar Application Controller")
     parser.add_argument(
         "mode", 
